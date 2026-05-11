@@ -1,5 +1,7 @@
 import os
+import smtplib
 import subprocess
+from email.mime.text import MIMEText
 
 YAHOO_URL = "https://finance.yahoo.com/quote/{}"
 
@@ -44,16 +46,29 @@ def _send_gi_notification(title: str, message: str, url: str | None) -> None:
     loop.run()
 
 
-def send_whatsapp(phone: str, message: str) -> None:
-    try:
-        import pywhatkit as kit
+def send_email(
+    smtp_server: str,
+    smtp_port: int,
+    smtp_user: str,
+    smtp_pass: str,
+    from_addr: str,
+    to_addr: str,
+    subject: str,
+    body: str,
+) -> None:
+    msg = MIMEText(body)
+    msg["Subject"] = subject
+    msg["From"] = from_addr
+    msg["To"] = to_addr
 
-        kit.sendwhatmsg_instantly(phone, message, wait_time=15, tab_close=True)
-        print(f"  📱 WhatsApp sent to {phone}")
-    except ImportError:
-        print("  ⚠️  WhatsApp: pywhatkit not installed")
+    try:
+        with smtplib.SMTP(smtp_server, smtp_port) as server:
+            server.starttls()
+            server.login(smtp_user, smtp_pass)
+            server.send_message(msg)
+        print(f"  📧 Email sent to {to_addr}")
     except Exception as e:
-        print(f"  ⚠️  WhatsApp error: {e}")
+        print(f"  ⚠️  Email error: {e}")
 
 
 def notify_summary(results: list[dict], config: dict) -> None:
@@ -82,8 +97,18 @@ def notify_summary(results: list[dict], config: dict) -> None:
     if notify.get("desktop", True):
         send_notification("StockWatch", message, url)
 
-    if notify.get("whatsapp_enabled", False) and notify.get("whatsapp_phone"):
-        send_whatsapp(notify["whatsapp_phone"], f"StockWatch\n{message}")
+    email = config.get("email", {})
+    if email.get("enabled", False) and email.get("smtp_server") and email.get("smtp_user") and email.get("smtp_pass"):
+        send_email(
+            smtp_server=email["smtp_server"],
+            smtp_port=email.get("smtp_port", 587),
+            smtp_user=email["smtp_user"],
+            smtp_pass=email["smtp_pass"],
+            from_addr=email.get("from_addr", email["smtp_user"]),
+            to_addr=email.get("to_addr", email["smtp_user"]),
+            subject=f"StockWatch — {len(signals)} signal(s)",
+            body=f"StockWatch Report\n\n{message}",
+        )
 
 
 def _format_price(price: float) -> str:

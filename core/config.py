@@ -17,6 +17,7 @@ class Config:
     def raw(self) -> dict:
         data = dict(self._data)
         data["notifications"] = self.notifications
+        data["email"] = self.email
         data["market_hours"] = self.market_hours
         data["multi_timeframe"] = self.multi_timeframe
         return data
@@ -47,8 +48,18 @@ class Config:
                     str(self._data.get("notifications", {}).get("cooldown_hours", 24)),
                 )
             ),
-            "whatsapp_enabled": self._env_bool("STOCKWATCH_WHATSAPP_ENABLED", False),
-            "whatsapp_phone": os.getenv("STOCKWATCH_WHATSAPP_PHONE", ""),
+        }
+
+    @property
+    def email(self) -> dict:
+        return {
+            "enabled": self._env_bool("STOCKWATCH_EMAIL_ENABLED", False),
+            "smtp_server": os.getenv("STOCKWATCH_EMAIL_SMTP_SERVER", "smtp.gmail.com"),
+            "smtp_port": int(os.getenv("STOCKWATCH_EMAIL_SMTP_PORT", "587")),
+            "smtp_user": os.getenv("STOCKWATCH_EMAIL_SMTP_USER", ""),
+            "smtp_pass": os.getenv("STOCKWATCH_EMAIL_SMTP_PASS", ""),
+            "from_addr": os.getenv("STOCKWATCH_EMAIL_FROM", ""),
+            "to_addr": os.getenv("STOCKWATCH_EMAIL_TO", ""),
         }
 
     @property
