@@ -82,10 +82,8 @@ def notify_summary(results: list[dict], config: dict) -> None:
     if notify.get("desktop", True):
         send_notification("StockWatch", message, url)
 
-    wa = config.get("whatsapp", {})
-    if wa.get("enabled", False) and wa.get("phone"):
-        wa_msg = f"StockWatch\n{message}"
-        send_whatsapp(wa["phone"], wa_msg)
+    if notify.get("whatsapp_enabled", False) and notify.get("whatsapp_phone"):
+        send_whatsapp(notify["whatsapp_phone"], f"StockWatch\n{message}")
 
 
 def _format_price(price: float) -> str:

@@ -15,36 +15,31 @@ def _score_single(ticker: str, df, config: dict) -> dict:
 def main() -> None:
     config = Config()
     results = []
-    cooldown = config.notifications.get("cooldown_hours", 24)
-    mtf = config._data.get("multi_timeframe", {})
-    mtf_enabled = mtf.get("enabled", False)
+    cfg = config.raw
+    cooldown = cfg["notifications"]["cooldown_hours"]
+    mtf = cfg["multi_timeframe"]
+    mtf_enabled = mtf["enabled"]
 
-    mh = config._data.get("market_hours", {})
-    if mh.get("enabled", False):
-        if not is_market_hours(
-            mh.get("timezone", "Asia/Jakarta"),
-            mh.get("open_time", "09:00"),
-            mh.get("close_time", "16:00"),
-        ):
+    mh = cfg["market_hours"]
+    if mh["enabled"]:
+        if not is_market_hours(mh["timezone"], mh["open_time"], mh["close_time"]):
             print("Outside market hours — skipping")
             return
 
     for ticker in config.watchlist:
         try:
             daily_df = fetch_data(ticker, period="1y")
-            daily_result = _score_single(ticker, daily_df, config._data)
+            daily_result = _score_single(ticker, daily_df, cfg)
 
             if mtf_enabled:
                 try:
-                    hourly_period = mtf.get("hourly_period", "1mo")
-                    hourly_weight = mtf.get("hourly_weight", 0.5)
-                    hourly_df = fetch_data(ticker, period=hourly_period, interval="1h")
-                    hourly_result = _score_single(ticker, hourly_df, config._data)
+                    hourly_df = fetch_data(ticker, period=mtf["hourly_period"], interval="1h")
+                    hourly_result = _score_single(ticker, hourly_df, cfg)
 
-                    combined = round(daily_result["score"] + hourly_result["score"] * hourly_weight)
-                    thr = config._data.get("scoring", {})
-                    buy_th = thr.get("strong_buy_threshold", 5)
-                    sell_th = thr.get("strong_sell_threshold", -5)
+                    combined = round(daily_result["score"] + hourly_result["score"] * mtf["hourly_weight"])
+                    thr = cfg["scoring"]
+                    buy_th = thr["strong_buy_threshold"]
+                    sell_th = thr["strong_sell_threshold"]
 
                     daily_result["score"] = combined
                     daily_result["signal"] = (
@@ -71,7 +66,7 @@ def main() -> None:
         except Exception as e:
             print(f"⚠️  {ticker}: ERROR — {e}")
 
-    notify_summary(results, config._data)
+    notify_summary(results, cfg)
 
     actionable = [r for r in results if r.get("_should_notify")]
     print(f"\nDone. {len(actionable)} notification(s) sent.")

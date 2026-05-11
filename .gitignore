@@ -1,9 +1,11 @@
 __pycache__/
 *.py[cod]
 *.egg-info/
-.env
 .venv/
 venv/
 *.sqlite3
 *.db
 .DS_Store
+
+# Local env (user-specific, not committed)
+.env
