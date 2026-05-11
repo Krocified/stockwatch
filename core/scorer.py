@@ -72,10 +72,17 @@ def score_ticker(
     elif score <= sell_threshold:
         signal = "sell"
 
+    close_series = df["Close"]
+    prev_close = float(close_series.iloc[-2]) if len(close_series) >= 2 else last_close
+    change_pct = ((last_close - prev_close) / prev_close) * 100 if prev_close else 0
+    direction = "▲" if change_pct >= 0 else "▼"
+
     return {
         "ticker": ticker,
         "score": score,
         "signal": signal,
         "latest_close": round(last_close, 2),
+        "change_pct": round(change_pct, 2),
+        "direction": direction,
         "latest_rsi": round(float(rsi), 2) if isinstance(rsi, (int, float)) and not np.isnan(rsi) else None,
     }
