@@ -1,0 +1,27 @@
+watchlist:
+  - BBCA.JK
+  - BBRI.JK
+  - NVDA
+  - GOOGL
+  - GOTO.JK
+
+analysis:
+  rsi_period: 14
+  sma_fast: 50
+  sma_slow: 200
+  bb_period: 20
+  bb_std: 2
+
+scoring:
+  strong_buy_threshold: 5
+  strong_sell_threshold: -5
+
+notifications:
+  desktop: true
+  whatsapp: false
+  whatsapp_phone: ""
+  cooldown_hours: 24
+
+schedule:
+  interval_minutes: 30
+  market_hours_only: false
