@@ -44,6 +44,18 @@ def _send_gi_notification(title: str, message: str, url: str | None) -> None:
     loop.run()
 
 
+def send_whatsapp(phone: str, message: str) -> None:
+    try:
+        import pywhatkit as kit
+
+        kit.sendwhatmsg_instantly(phone, message, wait_time=15, tab_close=True)
+        print(f"  📱 WhatsApp sent to {phone}")
+    except ImportError:
+        print("  ⚠️  WhatsApp: pywhatkit not installed")
+    except Exception as e:
+        print(f"  ⚠️  WhatsApp error: {e}")
+
+
 def notify_summary(results: list[dict], config: dict) -> None:
     signals = [r for r in results if r["signal"] in ("buy", "sell")]
 
@@ -66,8 +78,14 @@ def notify_summary(results: list[dict], config: dict) -> None:
     url = YAHOO_URL.format(signal_ticker)
 
     notify = config.get("notifications", {})
+
     if notify.get("desktop", True):
         send_notification("StockWatch", message, url)
+
+    wa = config.get("whatsapp", {})
+    if wa.get("enabled", False) and wa.get("phone"):
+        wa_msg = f"StockWatch\n{message}"
+        send_whatsapp(wa["phone"], wa_msg)
 
 
 def _format_price(price: float) -> str:

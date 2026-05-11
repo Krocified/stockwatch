@@ -18,10 +18,22 @@ scoring:
 
 notifications:
   desktop: true
-  whatsapp: false
-  whatsapp_phone: ""
   cooldown_hours: 24
+
+whatsapp:
+  enabled: false
+  phone: ""
+
+market_hours:
+  enabled: false
+  timezone: "Asia/Jakarta"
+  open_time: "09:00"
+  close_time: "16:00"
+
+multi_timeframe:
+  enabled: false
+  hourly_period: "1mo"
+  hourly_weight: 0.5
 
 schedule:
   interval_minutes: 30
-  market_hours_only: false
