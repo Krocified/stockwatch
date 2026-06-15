@@ -17,12 +17,14 @@ stockwatch/
 │   ├── market.py            # Market hours check (timezone-aware)
 │   ├── notifier.py          # Desktop (notify-send) + Email (SMTP) dispatch
 │   └── main.py              # Orchestrator: fetch → analyze → score → notify
+├── docs/
+│   ├── PRD.md               # Future plans (Telegram, cloud)
+│   └── CLAUDE.md            # This file
 ├── stockwatch.service       # systemd unit template
-├── stockwatch.timer         # systemd timer (every 30 min)
+├── stockwatch.timer         # systemd timer (every hour)
 ├── install.sh               # Installs + enables systemd timer
 ├── test_email.py            # Smoke test for email
-├── PRD.md                   # Future plans (Telegram, cloud)
-└── CLAUDE.md                # This file
+└── README.md                # Quick start guide
 ```
 
 ---

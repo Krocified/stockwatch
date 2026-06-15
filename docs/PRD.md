@@ -6,6 +6,36 @@ StockWatch is a personal stock monitoring CLI that periodically analyzes technic
 
 ---
 
+## Implemented: Composite Scoring System
+
+Three independent scoring methods are averaged into a final signal. Each ticker report shows per-method breakdown:
+
+```
+BBCA.JK    BUY  ▲  9,850  +1.23%  [Vote:+4.0 Candle:+1.0 Gradient:+2.5]
+```
+
+### Method 1: Weighted Vote
+The original algorithm — binary-threshold indicator voting (RSI, MACD cross, Bollinger position, SMA cross, volume confirmation). Each indicator contributes ±2–3 when its threshold is breached.
+
+### Method 2: Candlestick Patterns
+Short-term timing from OHLCV data:
+- **Bullish/Bearish Engulfing** (±2) — 2-candle reversal pattern
+- **Hammer** (+1/+2) — long lower wick after downtrend
+- **Shooting Star** (-1/-2) — long upper wick after uptrend
+- **Doji at extremes** (±1) — indecision at RSI overbought/oversold
+
+### Method 3: Gradient Scoring
+Same indicators as Weighted Vote but scored continuously instead of binary:
+- RSI maps [0,30] → [+3, 0] and [70,100] → [0, -3]
+- MACD histogram scaled by recent volatility
+- Bollinger %B proportional to distance from bands
+- SMA slope over last 5 periods
+
+### Composite
+Average of all three method scores. Configurable via `strong_buy_threshold` / `strong_sell_threshold` in `config.yaml`. Requires confluence — a strong signal from one method alone won't trigger unless at least one other method agrees.
+
+---
+
 ## Goals (Future)
 
 ### G1. Replace email with Telegram for faster, interactive notifications
@@ -19,6 +49,7 @@ StockWatch is a personal stock monitoring CLI that periodically analyzes technic
 
 ### Outbound Notifications (G1)
 - Swap `send_email` → `requests.post` to Telegram Bot API
+- Notification now includes per-method score breakdown (`[Vote:+4 Candle:+1 Grad:+2]`)
 - Same formatted summary pushed to a Telegram chat
 - No dependencies beyond `requests` (already pulled by yfinance)
 - Free, instant delivery
@@ -40,7 +71,7 @@ stockwatch.timer                 stockwatch-bot.service
        │                               │
        v                               v
   core/main.py                    core/bot.py
-  (oneshot, 30min)               (persistent, polling)
+   (oneshot, 1h)                  (persistent, polling)
        │                               │
        └─────── Telegram API ──────────┘
 ```
@@ -62,7 +93,7 @@ stockwatch.timer                 stockwatch-bot.service
 ### Option 1: AWS Lambda (timer-only, no bot)
 
 ```
-EventBridge (0/30 * * * ? *)
+EventBridge (0 * * * ? *)
        │
        v
   Lambda (Python 3.x)
@@ -74,7 +105,7 @@ EventBridge (0/30 * * * ? *)
 
 | Concern | Solution |
 |---------|----------|
-| 30-min timer | EventBridge Scheduler (cron expression) |
+| 1-hour timer | EventBridge Scheduler (cron expression) |
 | State/cooldown | DynamoDB (free tier: 25GB) |
 | Env vars | Lambda environment variables |
 | Dependencies | Lambda layer or container image |
@@ -114,12 +145,13 @@ EventBridge (0/30 * * * ? *)
 
 ## Future Phases Summary
 
-| Phase | Feature | Time | Cost |
-|-------|---------|------|------|
-| 1 | Telegram outbound (replace email) | ~1h | $0 |
-| 2 | Telegram bot commands (`/status`, `/check`) | ~2h | $0 |
-| 3 | Lambda migration (timer + cooldown → DynamoDB) | ~3h | $0 |
-| 4 | Fly.io bot daemon (interactive, always-on) | ~2h | $0 |
+| Phase | Feature | Time | Cost | Status |
+|-------|---------|------|------|--------|
+| 0 | Composite scoring (3-method average + candle patterns + gradient) | — | $0 | ✅ Done |
+| 1 | Telegram outbound (replace email) | ~1h | $0 | 🕐 |
+| 2 | Telegram bot commands (`/status`, `/check`) | ~2h | $0 | 🕐 |
+| 3 | Lambda migration (timer + cooldown → DynamoDB) | ~3h | $0 | 🕐 |
+| 4 | Fly.io bot daemon (interactive, always-on) | ~2h | $0 | 🕐 |
 
 ---
 
@@ -205,14 +237,15 @@ web/
 
 ## Future Phases Summary (Updated)
 
-| Phase | Feature | Time | Cost |
-|-------|---------|------|------|
-| 1 | Telegram outbound (replace email) | ~1h | $0 |
-| 2 | Telegram bot commands (`/status`, `/check`) | ~2h | $0 |
-| 3 | Lambda migration (timer + cooldown → DynamoDB) | ~3h | $0 |
-| 4 | Web dashboard — Flask, local (manage watchlist + view signals) | ~3-4h | $0 |
-| 5 | Fly.io bot daemon (interactive, always-on) | ~2h | $0 |
-| 6 | Dashboard — cloud-hosted SPA + API | ~8-10h | $0–$2/mo |
+| Phase | Feature | Time | Cost | Status |
+|-------|---------|------|------|--------|
+| 0 | Composite scoring (3-method average + candle patterns + gradient) | — | $0 | ✅ Done |
+| 1 | Telegram outbound (replace email) | ~1h | $0 | 🕐 |
+| 2 | Telegram bot commands (`/status`, `/check`) | ~2h | $0 | 🕐 |
+| 3 | Lambda migration (timer + cooldown → DynamoDB) | ~3h | $0 | 🕐 |
+| 4 | Web dashboard — Flask, local (manage watchlist + view signals) | ~3-4h | $0 | 🕐 |
+| 5 | Fly.io bot daemon (interactive, always-on) | ~2h | $0 | 🕐 |
+| 6 | Dashboard — cloud-hosted SPA + API | ~8-10h | $0–$2/mo | 🕐 |
 
 ---
 

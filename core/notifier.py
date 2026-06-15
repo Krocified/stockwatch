@@ -15,7 +15,7 @@ def send_notification(title: str, message: str, url: str | None = None) -> None:
 
 def _send_notify_send(title: str, message: str) -> None:
     subprocess.run(
-        ["notify-send", "-u", "critical", "-t", 10000, title, message],
+        ["notify-send", "-u", "critical", "-t", "10000", title, message],
         capture_output=True,
     )
 
@@ -86,7 +86,12 @@ def notify_summary(results: list[dict], config: dict) -> None:
         pct = r.get("change_pct", 0)
         pct_str = f"{pct:+.2f}%" if pct != 0 else "  0.00%"
         price_str = _format_price(r["latest_close"])
-        lines.append(f"{r['ticker']:10s} {r['signal'].upper():5s} {r['direction']} {price_str:>8s} {pct_str}")
+        methods = r.get("methods", {})
+        if methods:
+            parts = " ".join(f"{k}:{v:+.1f}" for k, v in methods.items())
+            lines.append(f"{r['ticker']:10s} {r['signal'].upper():5s} {r['direction']} {price_str:>8s} {pct_str}  [{parts}]")
+        else:
+            lines.append(f"{r['ticker']:10s} {r['signal'].upper():5s} {r['direction']} {price_str:>8s} {pct_str}")
 
     message = "\n".join(lines)
     signal_ticker = signals[0]["ticker"] if signals else ""
@@ -95,7 +100,10 @@ def notify_summary(results: list[dict], config: dict) -> None:
     notify = config.get("notifications", {})
 
     if notify.get("desktop", True):
-        send_notification("StockWatch", message, url)
+        try:
+            send_notification("StockWatch", message, url)
+        except Exception as e:
+            print(f"  ⚠️  Desktop notification failed: {e}")
 
     email = config.get("email", {})
     if email.get("enabled", False) and email.get("smtp_server") and email.get("smtp_user") and email.get("smtp_pass"):

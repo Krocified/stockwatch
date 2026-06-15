@@ -34,7 +34,7 @@ systemctl --user start stockwatch.timer
 echo "✓ StockWatch installed"
 echo "  Project: $PROJECT_DIR"
 echo "  Python:  $PYTHON"
-echo "  Timer:   every 30 min"
+echo "  Timer:   every hour"
 echo ""
 echo "Status:   systemctl --user status stockwatch.timer"
 echo "Run now:  systemctl --user start stockwatch.service"

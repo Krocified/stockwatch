@@ -4,12 +4,12 @@ from core.database import log_alert, was_notified_recently
 from core.fetcher import fetch_data
 from core.market import is_market_hours
 from core.notifier import notify_summary
-from core.scorer import score_ticker
+from core.scorer import score_composite
 
 
 def _score_single(ticker: str, df, config: dict) -> dict:
     indicators = compute_all(df, config)
-    return score_ticker(ticker, indicators, df, config)
+    return score_composite(ticker, indicators, df, config)
 
 
 def main() -> None:
@@ -54,13 +54,13 @@ def main() -> None:
                 if not was_notified_recently(ticker, cooldown):
                     result["_should_notify"] = True
                     log_alert(ticker, result["signal"], result["score"])
-                    print(f"🔔 {ticker}: {result['signal'].upper()} ({result['score']:+d}) — notified")
+                    print(f"🔔 {ticker}: {result['signal'].upper()} ({result['score']:+.1f}) — notified")
                 else:
                     result["_should_notify"] = False
-                    print(f"⏳ {ticker}: {result['signal'].upper()} ({result['score']:+d}) — cooldown")
+                    print(f"⏳ {ticker}: {result['signal'].upper()} ({result['score']:+.1f}) — cooldown")
             else:
                 result["_should_notify"] = False
-                print(f"  {ticker}: HOLD ({result['score']:+d})")
+                print(f"  {ticker}: HOLD ({result['score']:+.1f})")
 
             results.append(result)
         except Exception as e:

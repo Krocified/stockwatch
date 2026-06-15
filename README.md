@@ -2,9 +2,9 @@
 
 A Python-based stock monitoring CLI that analyzes technical indicators and notifies you on strong buy/sell signals.
 
-Runs locally via systemd timer (every 30 min). Notifies via desktop popups and email.
+Runs locally via systemd timer (every hour). Notifies via desktop popups and email.
 
-[Architecture & AI guide](CLAUDE.md) · [Future plans](PRD.md) · [Install](#install) · [Config](#configuration)
+[Architecture & AI guide](docs/CLAUDE.md) · [Future plans](docs/PRD.md) · [Install](#install) · [Config](#configuration)
 
 ---
 
@@ -14,7 +14,7 @@ Runs locally via systemd timer (every 30 min). Notifies via desktop popups and e
 pip install -r requirements.txt
 cp .env.example .env          # fill in your settings
 python -m core.main           # run once
-bash install.sh               # enable 30-min timer
+bash install.sh               # enable hourly timer
 ```
 
 ## Configuration
