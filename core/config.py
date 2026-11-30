@@ -8,18 +8,21 @@ DEFAULT_CONFIG_PATH = Path(__file__).parent.parent / "config.yaml"
 
 
 class Config:
-    def __init__(self, path: Path = DEFAULT_CONFIG_PATH):
-        load_dotenv(Path(__file__).parent.parent / ".env")
+    def __init__(self, path: Path = DEFAULT_CONFIG_PATH, load_env_file: bool = True):
+        if load_env_file:
+            load_dotenv(Path(__file__).parent.parent / ".env")
         with open(path) as f:
-            self._data = yaml.safe_load(f)
+            self._data = yaml.safe_load(f) or {}
 
     @property
     def raw(self) -> dict:
         data = dict(self._data)
         data["notifications"] = self.notifications
-        data["email"] = self.email
+        data["gmail"] = self.gmail
         data["market_hours"] = self.market_hours
         data["multi_timeframe"] = self.multi_timeframe
+        data["schedule"] = self.schedule
+        data["run_token"] = self.run_token
         return data
 
     @property
@@ -36,12 +39,18 @@ class Config:
 
     @property
     def schedule(self) -> dict:
-        return self._data.get("schedule", {})
+        default = self._data.get("schedule", {}).get("interval_minutes", 60)
+        return {
+            "interval_minutes": int(os.getenv("STOCKWATCH_INTERVAL_MINUTES", str(default))),
+        }
+
+    @property
+    def run_token(self) -> str:
+        return os.getenv("STOCKWATCH_RUN_TOKEN", "")
 
     @property
     def notifications(self) -> dict:
         return {
-            "desktop": self._env_bool("STOCKWATCH_DESKTOP", True),
             "cooldown_hours": int(
                 os.getenv(
                     "STOCKWATCH_COOLDOWN_HOURS",
@@ -51,15 +60,15 @@ class Config:
         }
 
     @property
-    def email(self) -> dict:
+    def gmail(self) -> dict:
+        from_addr = os.getenv("STOCKWATCH_EMAIL_FROM", "")
         return {
             "enabled": self._env_bool("STOCKWATCH_EMAIL_ENABLED", False),
-            "smtp_server": os.getenv("STOCKWATCH_EMAIL_SMTP_SERVER", "smtp.gmail.com"),
-            "smtp_port": int(os.getenv("STOCKWATCH_EMAIL_SMTP_PORT", "587")),
-            "smtp_user": os.getenv("STOCKWATCH_EMAIL_SMTP_USER", ""),
-            "smtp_pass": os.getenv("STOCKWATCH_EMAIL_SMTP_PASS", ""),
-            "from_addr": os.getenv("STOCKWATCH_EMAIL_FROM", ""),
-            "to_addr": os.getenv("STOCKWATCH_EMAIL_TO", ""),
+            "client_id": os.getenv("GMAIL_CLIENT_ID", ""),
+            "client_secret": os.getenv("GMAIL_CLIENT_SECRET", ""),
+            "refresh_token": os.getenv("GMAIL_REFRESH_TOKEN", ""),
+            "from_addr": from_addr,
+            "to_addr": os.getenv("STOCKWATCH_EMAIL_TO", "") or from_addr,
         }
 
     @property
