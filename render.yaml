@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: stockwatch
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn web.app:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    envVars:
+      - key: STOCKWATCH_EMAIL_ENABLED
+        value: "true"
+      - key: STOCKWATCH_INTERVAL_MINUTES
+        value: "60"
+      - key: STOCKWATCH_MARKET_HOURS_ENABLED
+        value: "true"
+      - key: STOCKWATCH_MARKET_TIMEZONE
+        value: Asia/Jakarta
+      - key: STOCKWATCH_MARKET_OPEN
+        value: "09:00"
+      - key: STOCKWATCH_MARKET_CLOSE
+        value: "16:00"
+      - key: STOCKWATCH_EMAIL_FROM
+        sync: false
+      - key: STOCKWATCH_EMAIL_TO
+        sync: false
+      - key: GMAIL_CLIENT_ID
+        sync: false
+      - key: GMAIL_CLIENT_SECRET
+        sync: false
+      - key: GMAIL_REFRESH_TOKEN
+        sync: false
+      - key: STOCKWATCH_RUN_TOKEN
+        sync: false

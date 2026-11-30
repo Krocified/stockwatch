@@ -5,26 +5,26 @@
 ```
 stockwatch/
 ├── config.yaml              # Static config: watchlist, analysis periods, thresholds
-├── .env                     # Dynamic config: email, market hours, multi-timeframe
-├── .env.example             # Template for .env with docs
+├── .env.example             # Template for local env vars
 ├── core/                    # Python package (all logic)
-│   ├── __init__.py
 │   ├── config.py            # Config loader (yaml + env vars via python-dotenv)
-│   ├── fetcher.py           # yfinance data pull (supports period + interval)
+│   ├── fetcher.py           # yfinance pull with timeout + retries
 │   ├── analyzer.py          # Technical indicators: RSI, MACD, SMA, Bollinger Bands
-│   ├── scorer.py            # Weighted voting → BUY / HOLD / SELL signal
-│   ├── database.py          # SQLite alert log (cooldown per ticker per 24h)
+│   ├── scorer.py            # Composite scoring → BUY / HOLD / SELL signal
+│   ├── cooldown.py          # In-memory per-ticker alert cooldown
+│   ├── health.py            # Run/email health + staleness for /health
 │   ├── market.py            # Market hours check (timezone-aware)
-│   ├── notifier.py          # Desktop (notify-send) + Email (SMTP) dispatch
-│   └── main.py              # Orchestrator: fetch → analyze → score → notify
-├── docs/
-│   ├── PRD.md               # Future plans (Telegram, cloud)
-│   └── CLAUDE.md            # This file
-├── stockwatch.service       # systemd unit template
-├── stockwatch.timer         # systemd timer (every hour)
-├── install.sh               # Installs + enables systemd timer
-├── test_email.py            # Smoke test for email
-└── README.md                # Quick start guide
+│   ├── gmail.py             # Gmail API sender (HTTPS, no SMTP)
+│   ├── notifier.py          # Summary formatting + email dispatch
+│   ├── scheduler.py         # 5-min wake scheduler, interval + market window
+│   └── main.py              # run_analysis(): fetch → analyze → score → email
+├── web/
+│   └── app.py               # FastAPI: /health, /run, / + scheduler lifespan
+├── scripts/
+│   └── gmail_auth.py        # One-time local OAuth → refresh token
+├── render.yaml              # Render Blueprint (free web service)
+├── tests/                   # pytest suite
+└── docs/                    # PRD, specs, plans, this guide
 ```
 
 ---
@@ -36,99 +36,82 @@ Values merge: **env var > yaml default > hardcoded default**.
 | Source | File | Contains |
 |--------|------|----------|
 | Static | `config.yaml` | `watchlist`, `analysis` (periods), `scoring` (thresholds), `schedule` |
-| Dynamic | `.env` | `STOCKWATCH_*` vars for email, market hours, multi-timeframe |
+| Dynamic | env vars | Gmail API credentials, interval, cooldown, market hours, multi-timeframe, run token |
 
-Notable: `core/config.py` `Config.raw` property returns the merged dict used by all downstream functions.
-
----
-
-## Scoring Algorithm (`core/scorer.py`)
-
-**Weighted voting system.** Each indicator votes, scores sum, threshold determines signal.
-
-| Indicator | Condition | Vote |
-|-----------|-----------|------|
-| RSI | < 30 (oversold) | **+3** buy |
-| RSI | > 70 (overbought) | **-3** sell |
-| MACD histogram | Crosses zero from below | **+2** buy |
-| MACD histogram | Crosses zero from above | **-2** sell |
-| Price vs Bollinger | Below lower band | **+2** buy |
-| Price vs Bollinger | Above upper band | **-2** sell |
-| SMA 50 vs 200 | Fast > Slow (golden cross) | **+2** buy |
-| SMA 50 vs 200 | Fast < Slow (death cross) | **-2** sell |
-| Volume | > 1.5x average | **±1** confirms direction |
-
-Thresholds (from config or defaults):
-- Score **≥ +5** → `BUY`
-- Score **≤ -5** → `SELL`
-- Else → `HOLD`
-
-### How to swap the recommendation algorithm
-
-1. Edit `core/scorer.py` → `score_ticker()` function
-2. This is the **only** place signal logic lives
-3. Change weights, add/remove indicators, or replace entirely (e.g., ML model)
-4. Return dict must keep this shape:
-   ```python
-   {
-       "ticker": str,
-       "score": int,
-       "signal": "buy" | "sell" | "hold",
-       "latest_close": float,
-       "change_pct": float,
-       "direction": "▲" | "▼",
-       "latest_rsi": float | None,
-   }
-   ```
-
-### How to add a new indicator
-
-1. Add the calculation to `core/analyzer.py` → `compute_all()` returns it
-2. Add the vote logic to `core/scorer.py` → `score_ticker()` uses it
-3. Add config keys to `config.yaml` under `analysis:` if configurable (e.g., period)
+`core/config.py` `Config.raw` returns the merged dict used by all downstream functions.
 
 ---
 
-## Notification Pipeline (`core/notifier.py`)
+## Scoring (`core/scorer.py`)
 
-`notify_summary(results, config_dict)` in `core/main.py`:
+Composite of three methods, averaged:
 
-1. Filters results with signal `buy` or `sell`
-2. Checks `_should_notify` flag (set by main.py after cooldown check)
-3. Formats a table: `TICKER  SIGNAL  ▲/▼  PRICE  ±%`
-4. Dispatches to **desktop** (notify-send) + **email** (SMTP)
-5. Email config comes from `.env`: `STOCKWATCH_EMAIL_*`
+1. **Weighted vote** — RSI, MACD cross, Bollinger position, SMA cross, volume.
+2. **Candlestick patterns** — engulfing, hammer, shooting star, doji at extremes.
+3. **Gradient scoring** — continuous versions of RSI/MACD/BB/SMA slope.
 
----
+`score_composite()` returns:
 
-## Data Flow
-
-```
-main()
-  │
-  ├── Config()                ← config.yaml + .env
-  │
-  ├── is_market_hours()       ← skip if outside hours (optional)
-  │
-  ├── For each ticker:
-  │   ├── fetch_data()        ← yfinance (daily 1y, optionally hourly)
-  │   ├── compute_all()       ← technical indicators
-  │   ├── score_ticker()      ← weighted → BUY/HOLD/SELL
-  │   ├── was_notified_recently()  ← SQLite cooldown check
-  │   ├── log_alert()         ← SQLite insert
-  │   └── result["_should_notify"] = True/False
-  │
-  └── notify_summary()        ← desktop + email
+```python
+{
+    "ticker": str,
+    "score": float,
+    "signal": "buy" | "sell" | "hold",
+    "latest_close": float,
+    "change_pct": float,
+    "direction": "▲" | "▼",
+    "latest_rsi": float | None,
+    "methods": {"Vote": float, "Candle": float, "Gradient": float},
+}
 ```
 
+Thresholds come from `config.yaml` `scoring.strong_buy_threshold` /
+`strong_sell_threshold`.
+
 ---
 
-## Multi-Timeframe (optional)
+## Run Flow
 
-When enabled via `STOCKWATCH_MULTI_TIMEFRAME_ENABLED=true`:
-- Daily (1y) + Hourly (1mo) fetched separately
-- Both scored independently
-- Combined = `daily_score + (hourly_score × hourly_weight)`
+`core/main.py` → `run_analysis()` (single-flight lock, 10-minute deadline):
+
+1. Market-hours filter (if enabled) → skip outside hours.
+2. Per ticker: `fetch_data()` → `compute_all()` → `score_composite()`.
+3. Optional multi-timeframe blend: `daily + hourly * hourly_weight`.
+4. Buy/sell signal not in cooldown → mark `_should_notify`.
+5. `notify_summary()` sends one email; **cooldown commits only after a successful send**.
+6. All-ticker fetch failure for 3 consecutive runs → one failure email (24h cooldown).
+7. `HealthState` updated for `/health` (staleness = `2 × interval + 30 min`).
+
+---
+
+## Scheduler (`core/scheduler.py`)
+
+APScheduler wakes every 5 minutes. A run starts when the configured interval has
+elapsed **and** the market-hours filter allows it. This decouples wake-up
+frequency from run cadence, so `STOCKWATCH_INTERVAL_MINUTES=1440` never misses
+the market window.
+
+---
+
+## Web Service (`web/app.py`)
+
+| Endpoint | Behavior |
+|----------|----------|
+| `GET /health` | 200 healthy; 503 when stale, last run failed, or last email failed |
+| `POST /run` | Manual run; requires `X-Run-Token`; 409 if a run is in progress |
+| `GET /` | Plain-text status: last run + latest signals |
+
+Single uvicorn worker only — cooldown, health, and scheduler are in-process.
+
+---
+
+## Hosting Constraints
+
+- Render free web service: sleeps after 15 min idle; UptimeRobot pings `/health`
+  every 10 min to keep it awake (~744 of the shared 750 instance-hours/month).
+- Render free blocks outbound SMTP (25/465/587) — email must use the Gmail API.
+- Filesystem is ephemeral; no SQLite. Cooldown is in-memory (resets on restart).
+- Gmail OAuth app must be published (unverified) or refresh tokens expire in 7 days.
 
 ---
 
@@ -137,22 +120,20 @@ When enabled via `STOCKWATCH_MULTI_TIMEFRAME_ENABLED=true`:
 | Command | Purpose |
 |---------|---------|
 | `python -m core.main` | Run analysis once |
-| `systemctl --user start stockwatch.service` | Run via systemd |
-| `journalctl --user -u stockwatch.service` | View logs |
-| `python test_email.py` | Smoke test email |
-| `pip install -r requirements.txt` | Install deps |
-| `bash install.sh` | Install systemd timer |
+| `uvicorn web.app:app --port 8000` | Run the web service locally |
+| `python scripts/gmail_auth.py` | Get a Gmail refresh token |
+| `pytest -q` | Run tests |
+| `pip install -r requirements-dev.txt` | Install deps |
 
 ---
 
 ## Dependencies
 
 ```
-pyyaml           Config loading
-python-dotenv    .env file loading
-yfinance         Yahoo Finance data
-pandas           Data manipulation
-numpy            Numerical ops
+fastapi / uvicorn     Web service
+apscheduler           Internal scheduler
+google-api-python-client / google-auth / google-auth-oauthlib   Gmail API
+yfinance              Yahoo Finance data
+pandas / numpy        Data and indicators
+pyyaml / python-dotenv  Config loading
 ```
-
-All in `requirements.txt`. No system packages needed (notify-send is assumed present on Linux).
