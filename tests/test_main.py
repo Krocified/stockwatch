@@ -113,6 +113,50 @@ def test_three_consecutive_all_ticker_failures_send_one_failure_alert(monkeypatc
     assert health.consecutive_fetch_failures == 4
 
 
+def test_timeout_skips_email_and_cooldown(monkeypatch):
+    import time as _time
+
+    t0 = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
+    store = CooldownStore(cooldown_hours=24)
+    health = HealthState(started_at=t0)
+    sent = []
+
+    def slow_fetch(*a, **kw):
+        _time.sleep(0.02)
+        return _fake_df([100.0] * 30)
+
+    monkeypatch.setattr("core.main.fetch_data", slow_fetch)
+    monkeypatch.setattr(
+        "core.main._score_single",
+        lambda ticker, df, cfg: {
+            "ticker": ticker,
+            "score": 4.0,
+            "signal": "buy",
+            "latest_close": 100.0,
+            "change_pct": 1.0,
+            "direction": "▲",
+            "latest_rsi": 25.0,
+            "methods": {"Vote": 4.0, "Candle": 4.0, "Gradient": 4.0},
+        },
+    )
+    monkeypatch.setattr("core.main.notify_summary", lambda results, cfg: sent.append(1) or True)
+    monkeypatch.setattr("core.main.send_failure_alert", lambda msg, cfg: False)
+
+    summary = run_analysis(
+        _StubConfig(watchlist=("NVDA", "GOOGL")),
+        cooldown=store,
+        health=health,
+        now_fn=lambda: t0,
+        timeout_seconds=0.01,
+    )
+
+    assert summary["status"] == "timeout"
+    assert sent == []
+    assert store.is_cooling("NVDA", now=t0) is False
+    assert health.last_run_ok is False
+    assert health.consecutive_fetch_failures == 1
+
+
 def test_concurrent_run_raises_already_in_progress():
     assert _RUN_LOCK.acquire(blocking=False)
     try:

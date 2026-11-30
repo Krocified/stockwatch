@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
+from core.health import get_health_state
 from core.main import RunAlreadyInProgressError, run_analysis
 from core.market import is_market_hours
 
@@ -15,11 +16,13 @@ class AnalysisScheduler:
         run_fn: Callable = run_analysis,
         now_fn: Callable[[], datetime] | None = None,
         market_open_fn: Callable = is_market_hours,
+        health=None,
     ):
         self.config = config
         self.run_fn = run_fn
         self.now_fn = now_fn or (lambda: datetime.now(timezone.utc))
         self.market_open_fn = market_open_fn
+        self.health = health or get_health_state()
         self.started_at = self.now_fn()
         self.last_run_at: datetime | None = None
         self._scheduler = None
@@ -39,6 +42,7 @@ class AnalysisScheduler:
 
     def tick(self) -> bool:
         now = self.now_fn()
+        self.health.last_heartbeat = now
         if not self.should_run(now):
             return False
 

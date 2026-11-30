@@ -21,13 +21,12 @@ def format_summary(results: list[dict]) -> str:
 
 
 def _gmail_ready(gmail: dict) -> bool:
-    return bool(
-        gmail.get("enabled")
-        and gmail.get("client_id")
-        and gmail.get("client_secret")
-        and gmail.get("refresh_token")
-        and gmail.get("from_addr")
-    )
+    if not gmail.get("enabled"):
+        return False
+    missing = [k for k in ("client_id", "client_secret", "refresh_token", "from_addr") if not gmail.get(k)]
+    if missing:
+        raise RuntimeError(f"Gmail is enabled but missing: {', '.join(missing)}")
+    return True
 
 
 def _send(gmail: dict, subject: str, body: str, sender: Callable) -> None:

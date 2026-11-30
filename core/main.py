@@ -1,6 +1,6 @@
-import concurrent.futures
 import logging
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
@@ -31,19 +31,37 @@ def _score_single(ticker: str, df, config: dict) -> dict:
     return score_composite(ticker, indicators, df, config)
 
 
+def _record_failure_run(health: HealthState) -> None:
+    health.last_run_ok = False
+    health.consecutive_fetch_failures += 1
+
+
+def _maybe_failure_alert(cfg: dict, health: HealthState, now: datetime, message: str) -> None:
+    if health.consecutive_fetch_failures < 3:
+        return
+    last = health.last_failure_alert_at
+    if last is not None and now - last < timedelta(hours=24):
+        return
+    try:
+        if send_failure_alert(message, cfg):
+            health.last_failure_alert_at = now
+    except Exception as e:
+        logger.error("failure alert send failed: %s", e)
+
+
 def _execute_run(
     config,
     cfg: dict,
     cooldown: CooldownStore,
     health: HealthState,
     now_fn: Callable[[], datetime],
+    deadline: float,
 ) -> dict:
     now = now_fn()
 
     mh = cfg["market_hours"]
     if mh["enabled"] and not is_market_hours(mh["timezone"], mh["open_time"], mh["close_time"]):
         health.last_run_ok = True
-        health.last_email_ok = None
         return {"status": "skipped", "reason": "outside market hours", "results": [], "notified": [], "email_ok": None}
 
     results: list[dict] = []
@@ -51,8 +69,12 @@ def _execute_run(
     failures: list[str] = []
     mtf = cfg["multi_timeframe"]
     thr = cfg["scoring"]
+    timed_out = False
 
     for ticker in config.watchlist:
+        if time.monotonic() >= deadline:
+            timed_out = True
+            break
         try:
             daily_df = fetch_data(ticker, period="1y")
             daily_result = _score_single(ticker, daily_df, cfg)
@@ -84,6 +106,19 @@ def _execute_run(
             failures.append(ticker)
             logger.warning("%s: ERROR — %s", ticker, e)
 
+    if timed_out:
+        logger.error("run exceeded deadline; skipping email and cooldown commit")
+        _record_failure_run(health)
+        health.last_results = results
+        _maybe_failure_alert(cfg, health, now, "StockWatch run timed out before completing.")
+        return {
+            "status": "timeout",
+            "results": results,
+            "notified": [],
+            "email_ok": None,
+            "failed_tickers": failures,
+        }
+
     all_failed = bool(config.watchlist) and len(failures) == len(config.watchlist)
     health.last_run_ok = not all_failed
     if all_failed:
@@ -92,7 +127,7 @@ def _execute_run(
         health.consecutive_fetch_failures = 0
 
     email_ok: bool | None = None
-    if pending:
+    if pending and time.monotonic() < deadline:
         try:
             sent = notify_summary(results, cfg)
             if sent:
@@ -106,18 +141,12 @@ def _execute_run(
     health.last_email_ok = email_ok
     health.last_results = results
 
-    if health.consecutive_fetch_failures >= 3:
-        last = health.last_failure_alert_at
-        if last is None or now - last >= timedelta(hours=24):
-            message = (
-                f"{len(failures)}/{len(config.watchlist)} tickers failed to fetch "
-                f"for {health.consecutive_fetch_failures} consecutive runs."
-            )
-            try:
-                if send_failure_alert(message, cfg):
-                    health.last_failure_alert_at = now
-            except Exception as e:
-                logger.error("failure alert send failed: %s", e)
+    if all_failed:
+        message = (
+            f"{len(failures)}/{len(config.watchlist)} tickers failed to fetch "
+            f"for {health.consecutive_fetch_failures} consecutive runs."
+        )
+        _maybe_failure_alert(cfg, health, now, message)
 
     return {
         "status": "completed",
@@ -146,22 +175,8 @@ def run_analysis(
 
     try:
         health.last_run_started = now_fn()
-        executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-        future = executor.submit(_execute_run, config, cfg, cooldown, health, now_fn)
-        try:
-            summary = future.result(timeout=timeout_seconds)
-        except concurrent.futures.TimeoutError:
-            health.last_run_ok = False
-            health.last_run_finished = now_fn()
-            summary = {
-                "status": "timeout",
-                "results": [],
-                "notified": [],
-                "email_ok": None,
-                "failed_tickers": list(config.watchlist),
-            }
-        finally:
-            executor.shutdown(wait=False)
+        deadline = time.monotonic() + timeout_seconds
+        summary = _execute_run(config, cfg, cooldown, health, now_fn, deadline)
         health.last_run_finished = now_fn()
         return summary
     finally:

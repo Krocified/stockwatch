@@ -28,7 +28,7 @@ def create_app(
     async def lifespan(_app: FastAPI):
         nonlocal scheduler
         if start_scheduler:
-            scheduler = AnalysisScheduler(cfg)
+            scheduler = AnalysisScheduler(cfg, health=state)
             scheduler.start()
         yield
         if scheduler is not None:

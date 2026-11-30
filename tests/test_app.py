@@ -17,7 +17,7 @@ class _AppConfig:
 
 
 def test_health_endpoint_returns_200_when_healthy_and_503_when_degraded():
-    t0 = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
+    t0 = datetime.now(timezone.utc)
     health = HealthState(started_at=t0)
     app = create_app(config=_AppConfig(), health=health, start_scheduler=False)
     client = TestClient(app)

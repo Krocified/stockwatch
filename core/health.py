@@ -10,11 +10,12 @@ class HealthState:
         self.last_email_ok: bool | None = None
         self.consecutive_fetch_failures: int = 0
         self.last_failure_alert_at: datetime | None = None
+        self.last_heartbeat: datetime | None = None
         self.last_results: list[dict] = []
 
     def evaluate(self, now: datetime, interval_minutes: int) -> dict:
         max_age = timedelta(minutes=2 * interval_minutes + 30)
-        reference = self.last_run_finished or self.started_at
+        reference = self.last_heartbeat or self.last_run_finished or self.started_at
         stale = (now - reference) > max_age
 
         if stale:

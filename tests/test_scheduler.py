@@ -28,6 +28,24 @@ def test_scheduler_waits_one_interval_before_first_run():
     assert len(runs) == 1
 
 
+def test_heartbeat_keeps_health_fresh_while_market_closed():
+    from core.health import HealthState
+
+    t0 = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+    later = t0 + timedelta(hours=12)
+    health = HealthState(started_at=t0)
+    sched = AnalysisScheduler(
+        _FakeConfig(interval_minutes=60, mh_enabled=True),
+        run_fn=lambda cfg: None,
+        now_fn=lambda: later,
+        market_open_fn=lambda tz, o, c: False,
+        health=health,
+    )
+
+    assert sched.tick() is False
+    assert health.evaluate(later, 60)["ok"] is True
+
+
 def test_daily_interval_with_market_hours_runs_when_window_opens():
     t = [datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)]
     market_open = [False]

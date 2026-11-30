@@ -60,6 +60,12 @@ def test_notify_summary_propagates_sender_failure():
         notify_summary(SAMPLE_RESULTS, GMAIL_CFG, sender=boom)
 
 
+def test_notify_summary_raises_when_enabled_but_unconfigured():
+    cfg = {"gmail": {**GMAIL_CFG["gmail"], "refresh_token": ""}}
+    with pytest.raises(RuntimeError, match="Gmail is enabled but missing"):
+        notify_summary(SAMPLE_RESULTS, cfg, sender=lambda **kw: None)
+
+
 def test_send_failure_alert_sends_when_enabled():
     calls = []
     assert send_failure_alert("3 consecutive runs failed", GMAIL_CFG, sender=lambda **kw: calls.append(kw)) is True
